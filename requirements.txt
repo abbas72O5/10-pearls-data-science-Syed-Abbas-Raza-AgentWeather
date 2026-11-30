@@ -1,1 +1,18 @@
-# Python dependencies will be listed here.
+hopsworks[python]
+confluent-kafka
+pandas
+numpy
+scipy
+scikit-learn
+prophet
+torch
+shap
+langgraph
+langchain-groq
+langchain-core
+requests
+python-dotenv
+streamlit
+plotly
+joblib
+pytest
