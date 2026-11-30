@@ -14,8 +14,7 @@ WEATHER_FEATURE_PRIMARY_KEY = ["city"]
 WEATHER_FEATURE_EVENT_TIME = "event_time"
 
 
-def connect_feature_store() -> Any:
-    """Authenticate with Hopsworks and return the configured feature store."""
+def _connect_project() -> Any:
     if not config.HOPSWORKS_API_KEY:
         raise ValueError("HOPSWORKS_API_KEY is required to connect to Hopsworks")
     if not config.HOPSWORKS_PROJECT:
@@ -23,12 +22,58 @@ def connect_feature_store() -> Any:
 
     import hopsworks
 
-    project = hopsworks.login(
+    return hopsworks.login(
         project=config.HOPSWORKS_PROJECT,
         api_key_value=config.HOPSWORKS_API_KEY,
         engine="python",
     )
+
+
+def connect_feature_store() -> Any:
+    """Authenticate with Hopsworks and return the configured feature store."""
+    project = _connect_project()
     return project.get_feature_store()
+
+
+def connect_model_registry() -> Any:
+    """Authenticate with Hopsworks and return the configured model registry."""
+    project = _connect_project()
+    return project.get_model_registry()
+
+
+def register_model_if_improved(
+    model_registry: Any,
+    model_name: str,
+    model_directory: str,
+    metrics: Mapping[str, float],
+    description: str,
+) -> Any | None:
+    """Register a new model version only when validation RMSE improves."""
+    challenger_rmse = metrics.get("rmse")
+    if challenger_rmse is None or challenger_rmse < 0:
+        raise ValueError("Model registration requires a non-negative RMSE")
+
+    champion = model_registry.get_best_model(
+        name=model_name,
+        metric="rmse",
+        direction="min",
+    )
+    if champion is not None:
+        champion_metrics = champion.training_metrics
+        champion_rmse = champion_metrics.get("rmse")
+        if champion_rmse is None:
+            raise ValueError(
+                f"Registered champion {model_name!r} has no RMSE metric"
+            )
+        if float(challenger_rmse) >= float(champion_rmse):
+            return None
+
+    model = model_registry.python.create_model(
+        name=model_name,
+        metrics=dict(metrics),
+        description=description,
+    )
+    return model.save(model_directory)
 
 
 def get_weather_feature_group(feature_store: Any | None = None) -> Any:

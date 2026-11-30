@@ -80,14 +80,14 @@ The forecast ledger records forecasts by run, metric, and forecast hour. Agent c
 
 ## 6. Modeling and Evaluation
 
-- Use a chronological 80/20 train/validation split; do not randomly shuffle time-series observations.
+- Use a chronological 80/20 train/validation split; do not randomly shuffle time-series observations. Purge the 24 hours immediately before validation from training so no training target crosses the split boundary.
 - Compare all models with the naive 24-hour persistence baseline: `y_hat(t+24) = y(t)`.
 - Evaluate three model families:
   1. Statistical: Prophet.
   2. Classical ML: `RandomForestRegressor`; use `RandomForestClassifier` for rain occurrence.
   3. Deep learning: PyTorch LSTM.
 - Report RMSE, MAE, and R² for each applicable target and model. For rain classification, report these against the binary occurrence target as well as the derived probability output.
-- Register trained models in the Hopsworks Model Registry. Replace the champion only when a challenger improves validation RMSE.
+- Register a challenger in the Hopsworks Model Registry only when its validation RMSE improves on both the naive baseline and the current champion for that target.
 - Use SHAP to explain Random Forest predictions.
 
 ## 7. LangGraph Agent Layer

@@ -110,3 +110,67 @@ def test_connection_uses_python_engine_and_hidden_key(monkeypatch):
         "api_key_value": "not-printed",
         "engine": "python",
     }
+
+
+class FakeModelMetadata:
+    def __init__(self, metrics=None, version=2):
+        self.training_metrics = metrics or {}
+        self.version = version
+        self.saved_path = None
+
+    def save(self, path):
+        self.saved_path = path
+        return self
+
+
+class FakeModelRegistry:
+    def __init__(self, champion=None):
+        self.champion = champion
+        self.get_best_args = None
+        self.create_args = None
+        self.created_model = FakeModelMetadata()
+        self.python = self
+
+    def get_best_model(self, **kwargs):
+        self.get_best_args = kwargs
+        return self.champion
+
+    def create_model(self, **kwargs):
+        self.create_args = kwargs
+        return self.created_model
+
+
+def test_register_model_if_improved_creates_and_saves_initial_champion():
+    registry = FakeModelRegistry()
+
+    result = hopsworks_client.register_model_if_improved(
+        registry,
+        "agentweather_target_temp_c",
+        "C:/artifacts/model",
+        {"rmse": 1.5, "mae": 1.0},
+        "test model",
+    )
+
+    assert result is registry.created_model
+    assert registry.get_best_args == {
+        "name": "agentweather_target_temp_c",
+        "metric": "rmse",
+        "direction": "min",
+    }
+    assert registry.create_args["metrics"] == {"rmse": 1.5, "mae": 1.0}
+    assert result.saved_path == "C:/artifacts/model"
+
+
+def test_register_model_if_improved_leaves_better_champion_unchanged():
+    registry = FakeModelRegistry(champion=FakeModelMetadata({"rmse": 1.0}))
+
+    result = hopsworks_client.register_model_if_improved(
+        registry,
+        "agentweather_target_temp_c",
+        "C:/artifacts/model",
+        {"rmse": 1.5},
+        "test model",
+    )
+
+    assert result is None
+    assert registry.create_args is None
