@@ -37,12 +37,13 @@ HISTORICAL_WEATHER_COLUMNS = {
     "wind_direction_10m": "wind_deg",
 }
 HISTORICAL_AIR_COLUMNS = {
-    "pm2_5": "pm2_5",
     "pm10": "pm10",
-    "nitrogen_dioxide": "no2",
-    "ozone": "o3",
-    "sulphur_dioxide": "so2",
+    "pm2_5": "pm2_5",
     "carbon_monoxide": "co",
+    "nitrogen_dioxide": "no2",
+    "sulphur_dioxide": "so2",
+    "ozone": "o3",
+    "uv_index": "uv_index",
 }
 _US_EPA_PM25_BREAKPOINTS = (
     (0.0, 9.0, 0, 50),
@@ -472,6 +473,10 @@ def fetch_openmeteo_historical(
         validate="one_to_one",
     ).sort_values("timestamp_utc", ignore_index=True)
     frame["aqi"] = frame["pm2_5"].map(pm25_to_us_aqi).astype("Int64")
+    precipitation = pd.to_numeric(frame["precip_1h_mm"], errors="coerce")
+    frame["rain_flag"] = (precipitation > 0.1).astype("Int64").mask(
+        precipitation.isna()
+    )
     return frame
 
 

@@ -24,7 +24,11 @@ Fuse source observations into one city record per UTC hour. Retain the pollutant
 
 ### Historical backfill
 
-Use the Open-Meteo Historical Weather and Historical Air Quality APIs for the previous 180 days at hourly resolution. Derive historical `aqi` from PM2.5 using the US EPA AQI linear interpolation formula:
+Use the Open-Meteo Historical Weather API for the previous 180 days at hourly resolution. Fetch historical air-quality variables, including `uv_index`, from the Open-Meteo Air Quality endpoint (`https://air-quality-api.open-meteo.com/v1/air-quality`) using the hourly variables `pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,uv_index`. Merge both sources by UTC timestamp. The live `uv_index` and `rain_prob` continue to come from the Open-Meteo Forecast API.
+
+Do not request or expect historical `precipitation_probability` from the Historical Archive API. Derive the observed binary rain label from historical precipitation as `rain_flag = (precip_1h_mm > 0.1).astype(int)`. Shift this label forward 24 hours to train the binary rain classifier; its predicted positive-class probability, multiplied by 100, is `rain_prob` (0-100%). This ground-truth label must not be used as a model input feature.
+
+Derive historical `aqi` from PM2.5 using the US EPA AQI linear interpolation formula:
 
 `AQI = ((I_hi - I_lo) / (C_hi - C_lo)) * (C_p - C_lo) + I_lo`
 
@@ -46,7 +50,7 @@ Create supervised targets by shifting observed values 24 hours forward (`t+24h`)
 |---|---|---|
 | AQI | `target_aqi` | AQI on the 0-500 scale |
 | Temperature | `target_temp_c` | Degrees Celsius |
-| Precipitation | `target_precip_mm`, `target_rain_prob` | Amount in millimeters and rain-occurrence probability from 0 to 100%; train the rain classifier on the binary label `target_precip_mm > 0` and convert its predicted probability to percent |
+| Precipitation | `target_precip_mm`, `target_rain_prob` | Amount in millimeters and predicted rain-occurrence probability from 0 to 100%; train the binary classifier on `target_rain_occurrence`, shifted from the observed `rain_flag = (precip_1h_mm > 0.1)` |
 | Humidity | `target_humidity` | Percent |
 | UV | `target_uv_index` | UV index, including values of 11 or higher |
 | Wind | `target_wind_speed`, `target_wind_dir_sin`, `target_wind_dir_cos` | Speed in kilometers per hour and sine/cosine direction components; reconstruct degrees in `[0, 360)` as `(degrees(atan2(sin, cos)) + 360) % 360` |

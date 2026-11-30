@@ -106,3 +106,7 @@ TARGET_COLUMNS = tuple(
     for metric_columns in TARGET_COLUMNS_BY_METRIC.values()
     for column in metric_columns
 )
+RAIN_OCCURRENCE_LABEL = "target_rain_occurrence"
+TRAINING_TARGET_COLUMNS = tuple(
+    column for column in TARGET_COLUMNS if column != "target_rain_prob"
+) + (RAIN_OCCURRENCE_LABEL,)
