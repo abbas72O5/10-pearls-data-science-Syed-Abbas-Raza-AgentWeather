@@ -45,6 +45,19 @@ def test_get_weather_feature_group_uses_configured_hopsworks_schema():
     assert store.options["event_time"] == "event_time"
 
 
+def test_get_forecast_ledger_uses_configured_keys_and_version():
+    group = FakeFeatureGroup()
+    store = FakeFeatureStore(group)
+
+    result = hopsworks_client.get_forecast_ledger_feature_group(store)
+
+    assert result is group
+    assert store.options["name"] == "forecast_ledger"
+    assert store.options["version"] == 1
+    assert store.options["primary_key"] == ["run_id", "metric", "forecast_hour"]
+    assert "event_time" not in store.options
+
+
 def test_insert_serializes_station_names_and_waits_for_upsert():
     group = FakeFeatureGroup()
     features = {

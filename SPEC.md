@@ -76,7 +76,7 @@ Create and use the following four Feature Groups:
 | `agent_call_logs` | v1 | `["call_id"]` | — |
 | `drift_logs` | v1 | `["drift_id"]` | — |
 
-The forecast ledger records forecasts by run, metric, and forecast hour. Agent call logs record prompt, response, latency, and status; failed calls remain queryable as failures. Drift logs record each detected drift event and its response.
+The forecast ledger records forecasts by run, metric, and forecast hour, including the forecast timestamp, value, model name, model family, and model version. The forecast agent emits one value per hour for the next 24 hours; if a target has no registered champion, it records a naive-persistence forecast instead. Agent call logs record prompt, response, latency, and status; failed calls remain queryable as failures. Drift logs record each detected drift event and its response.
 
 ## 6. Modeling and Evaluation
 

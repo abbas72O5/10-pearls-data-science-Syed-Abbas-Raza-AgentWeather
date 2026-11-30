@@ -1,8 +1,10 @@
+import joblib
 import numpy as np
 import pandas as pd
 import pytest
 
 from src.models.evaluate import chronological_split, evaluate_predictions
+from src.models.predict import _predict_bundle
 from src.models.train import train_models
 
 
@@ -51,7 +53,7 @@ def test_evaluate_predictions_reports_all_required_scores():
     assert metrics["r2"] == pytest.approx(0.5)
 
 
-def test_train_models_trains_prophet_random_forest_and_lstm():
+def test_train_models_trains_prophet_random_forest_and_lstm(tmp_path):
     rows = 240
     timestamps = pd.date_range("2026-01-01T00:00:00Z", periods=rows, freq="h")
     temperature = 18 + np.sin(np.arange(rows) * 2 * np.pi / 24)
@@ -79,6 +81,30 @@ def test_train_models_trains_prophet_random_forest_and_lstm():
     assert "rain_flag" not in result.feature_columns
     assert result.baseline_metrics["rmse"] is not None
     assert result.best_candidate.metrics["mae"] is not None
+
+    lstm = next(
+        candidate
+        for candidate in result.candidates
+        if candidate.family == "pytorch_lstm"
+    )
+    bundle = {
+        "target": "target_temp_c",
+        "family": "pytorch_lstm",
+        "model": lstm.estimator,
+        "feature_columns": result.feature_columns,
+        "feature_medians": result.feature_medians,
+    }
+    joblib_path = tmp_path / "model.joblib"
+    joblib.dump(bundle, joblib_path)
+    restored_bundle = joblib.load(joblib_path)
+    target_times = pd.date_range(
+        timestamps[-1] + pd.Timedelta(hours=1),
+        periods=24,
+        freq="h",
+    )
+    predictions = _predict_bundle(restored_bundle, frame, target_times)
+    assert len(predictions) == 24
+    assert np.isfinite(predictions).all()
 
 
 def test_train_models_uses_random_forest_probabilities_for_rain_target():

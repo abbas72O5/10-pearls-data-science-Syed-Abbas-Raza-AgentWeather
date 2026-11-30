@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping
 from typing import Any
 
@@ -12,6 +13,7 @@ from .. import config
 
 WEATHER_FEATURE_PRIMARY_KEY = ["city"]
 WEATHER_FEATURE_EVENT_TIME = "event_time"
+FORECAST_LEDGER_PRIMARY_KEY = ["run_id", "metric", "forecast_hour"]
 
 
 def _connect_project() -> Any:
@@ -87,6 +89,60 @@ def get_weather_feature_group(feature_store: Any | None = None) -> Any:
         event_time=WEATHER_FEATURE_EVENT_TIME,
         description="Hourly fused weather and air-quality observations and features.",
     )
+
+
+def get_forecast_ledger_feature_group(feature_store: Any | None = None) -> Any:
+    """Get or create the versioned forecast ledger Feature Group."""
+    if feature_store is None:
+        feature_store = connect_feature_store()
+    return feature_store.get_or_create_feature_group(
+        name=config.FORECAST_LEDGER_FEATURE_GROUP,
+        version=config.FEATURE_GROUP_VERSIONS[config.FORECAST_LEDGER_FEATURE_GROUP],
+        primary_key=FORECAST_LEDGER_PRIMARY_KEY,
+        description="Forecast outputs emitted by the AgentWeather model pipeline.",
+    )
+
+
+def insert_forecast_ledger(
+    rows: pd.DataFrame | list[Mapping[str, Any]],
+    feature_group: Any,
+    wait: bool = True,
+) -> tuple[Any, Any]:
+    """Upsert forecast rows with validated keys and UTC forecast timestamps."""
+    frame = rows.copy() if isinstance(rows, pd.DataFrame) else pd.DataFrame(rows)
+    if frame.empty:
+        raise ValueError("Cannot insert an empty forecast ledger batch")
+    required_columns = {
+        *FORECAST_LEDGER_PRIMARY_KEY,
+        "forecast",
+        "forecast_time",
+        "model_name",
+        "model_family",
+        "model_version",
+    }
+    missing_columns = required_columns.difference(frame.columns)
+    if missing_columns:
+        raise ValueError(
+            "Forecast ledger rows are missing required columns: "
+            + ", ".join(sorted(missing_columns))
+        )
+    if frame[list(FORECAST_LEDGER_PRIMARY_KEY)].isna().any().any():
+        raise ValueError("Forecast ledger primary keys must not be missing")
+    hours = pd.to_numeric(frame["forecast_hour"], errors="raise")
+    if not hours.between(1, 24).all() or not hours.eq(hours.astype("int64")).all():
+        raise ValueError("forecast_hour must be an integer from 1 through 24")
+    forecasts = pd.to_numeric(frame["forecast"], errors="raise")
+    if not forecasts.map(
+        lambda value: pd.notna(value) and math.isfinite(float(value))
+    ).all():
+        raise ValueError("Forecast values must be finite and not missing")
+    timestamps = pd.to_datetime(frame["forecast_time"], utc=True, errors="raise")
+    frame["forecast_time"] = timestamps.dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    frame["forecast_hour"] = hours.astype("int64")
+    frame["forecast"] = forecasts.astype("float64")
+    if frame.duplicated(FORECAST_LEDGER_PRIMARY_KEY).any():
+        raise ValueError("Forecast ledger batch contains duplicate primary keys")
+    return feature_group.insert(frame, operation="upsert", wait=wait)
 
 
 def read_weather_history(
