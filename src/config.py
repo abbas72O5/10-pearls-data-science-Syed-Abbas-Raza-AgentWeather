@@ -37,8 +37,10 @@ class Settings:
     aqicn_api_token: str | None = field(repr=False)
     hopsworks_api_key: str | None = field(repr=False)
     hopsworks_project: str | None = field(repr=False)
+    hopsworks_host: str | None
     groq_api_key: str | None = field(repr=False)
     github_token: str | None = field(repr=False)
+    github_repository: str | None
     city_name: str
     city_lat: float
     city_lon: float
@@ -49,8 +51,10 @@ settings = Settings(
     aqicn_api_token=_env_secret("AQICN_API_TOKEN"),
     hopsworks_api_key=_env_secret("HOPSWORKS_API_KEY"),
     hopsworks_project=_env_secret("HOPSWORKS_PROJECT"),
+    hopsworks_host=_env_secret("HOPSWORKS_HOST"),
     groq_api_key=_env_secret("GROQ_API_KEY"),
     github_token=_env_secret("GITHUB_TOKEN"),
+    github_repository=_env_secret("GITHUB_REPOSITORY"),
     city_name=os.getenv("CITY_NAME", "Islamabad").strip() or "Islamabad",
     city_lat=_env_float("CITY_LAT", 33.6844),
     city_lon=_env_float("CITY_LON", 73.0479),
@@ -60,8 +64,10 @@ OPENWEATHER_API_KEY = settings.openweather_api_key
 AQICN_API_TOKEN = settings.aqicn_api_token
 HOPSWORKS_API_KEY = settings.hopsworks_api_key
 HOPSWORKS_PROJECT = settings.hopsworks_project
+HOPSWORKS_HOST = settings.hopsworks_host
 GROQ_API_KEY = settings.groq_api_key
 GITHUB_TOKEN = settings.github_token
+GITHUB_REPOSITORY = settings.github_repository
 CITY_NAME = settings.city_name
 CITY_LAT = settings.city_lat
 CITY_LON = settings.city_lon
@@ -79,6 +85,10 @@ FEATURE_GROUP_VERSIONS = {
     AGENT_CALL_LOGS_FEATURE_GROUP: 1,
     DRIFT_LOGS_FEATURE_GROUP: 1,
 }
+DATA_PSI_THRESHOLD = 0.2
+DATA_KS_PVALUE_THRESHOLD = 0.05
+MODEL_DRIFT_RATIO_THRESHOLD = 1.5
+DRIFT_DISPATCH_COOLDOWN_HOURS = 24
 
 HAZARD_THRESHOLDS = {
     "aqi": {"gte": 101},
