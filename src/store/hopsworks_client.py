@@ -24,11 +24,14 @@ def _connect_project() -> Any:
 
     import hopsworks
 
-    return hopsworks.login(
-        project=config.HOPSWORKS_PROJECT,
-        api_key_value=config.HOPSWORKS_API_KEY,
-        engine="python",
-    )
+    login_options = {
+        "project": config.HOPSWORKS_PROJECT,
+        "api_key_value": config.HOPSWORKS_API_KEY,
+        "engine": "python",
+    }
+    if config.HOPSWORKS_HOST:
+        login_options["host"] = config.HOPSWORKS_HOST
+    return hopsworks.login(**login_options)
 
 
 def connect_feature_store() -> Any:
@@ -101,6 +104,135 @@ def get_forecast_ledger_feature_group(feature_store: Any | None = None) -> Any:
         primary_key=FORECAST_LEDGER_PRIMARY_KEY,
         description="Forecast outputs emitted by the AgentWeather model pipeline.",
     )
+
+
+def get_agent_call_logs_feature_group(feature_store: Any | None = None) -> Any:
+    """Get or create the versioned LLM call and failure log Feature Group."""
+    if feature_store is None:
+        feature_store = connect_feature_store()
+    return feature_store.get_or_create_feature_group(
+        name=config.AGENT_CALL_LOGS_FEATURE_GROUP,
+        version=config.FEATURE_GROUP_VERSIONS[config.AGENT_CALL_LOGS_FEATURE_GROUP],
+        primary_key=["call_id"],
+        description="Prompts, responses, latency, and status for agent LLM calls.",
+    )
+
+
+def get_drift_logs_feature_group(feature_store: Any | None = None) -> Any:
+    """Get or create the versioned drift event Feature Group."""
+    if feature_store is None:
+        feature_store = connect_feature_store()
+    return feature_store.get_or_create_feature_group(
+        name=config.DRIFT_LOGS_FEATURE_GROUP,
+        version=config.FEATURE_GROUP_VERSIONS[config.DRIFT_LOGS_FEATURE_GROUP],
+        primary_key=["drift_id"],
+        description="Data and model drift scores, thresholds, and actions.",
+    )
+
+
+def _prepare_log_frame(
+    rows: pd.DataFrame | Mapping[str, Any] | list[Mapping[str, Any]],
+    required_columns: set[str],
+    label: str,
+) -> pd.DataFrame:
+    if isinstance(rows, pd.DataFrame):
+        frame = rows.copy()
+    elif isinstance(rows, Mapping):
+        frame = pd.DataFrame([dict(rows)])
+    else:
+        frame = pd.DataFrame([dict(row) for row in rows])
+    if frame.empty:
+        raise ValueError(f"Cannot insert an empty {label} batch")
+    missing_columns = required_columns.difference(frame.columns)
+    if missing_columns:
+        raise ValueError(
+            f"{label} rows are missing required columns: "
+            + ", ".join(sorted(missing_columns))
+        )
+    if frame[list(required_columns)].isna().any().any():
+        raise ValueError(f"{label} required columns must not contain missing values")
+    return frame
+
+
+def insert_agent_call_log(
+    rows: pd.DataFrame | Mapping[str, Any] | list[Mapping[str, Any]],
+    feature_group: Any,
+    wait: bool = True,
+) -> tuple[Any, Any]:
+    """Upsert one or more validated agent call log rows."""
+    required = {
+        "call_id",
+        "agent_name",
+        "prompt",
+        "response",
+        "latency_ms",
+        "status",
+        "created_at",
+    }
+    frame = _prepare_log_frame(rows, required, "Agent call log")
+    latency = pd.to_numeric(frame["latency_ms"], errors="raise")
+    if (latency < 0).any() or not latency.map(math.isfinite).all():
+        raise ValueError("Agent call latency_ms must be finite and non-negative")
+    frame["latency_ms"] = latency.astype("float64")
+    frame["created_at"] = pd.to_datetime(
+        frame["created_at"], utc=True, errors="raise"
+    ).dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    if frame["call_id"].duplicated().any():
+        raise ValueError("Agent call log batch contains duplicate call_id values")
+    return feature_group.insert(frame, operation="upsert", wait=wait)
+
+
+def insert_drift_logs(
+    rows: pd.DataFrame | Mapping[str, Any] | list[Mapping[str, Any]],
+    feature_group: Any,
+    wait: bool = True,
+) -> tuple[Any, Any]:
+    """Upsert one or more validated drift event rows."""
+    required = {
+        "drift_id",
+        "event_time",
+        "metric",
+        "drift_type",
+        "score",
+        "threshold",
+        "action_taken",
+    }
+    frame = _prepare_log_frame(rows, required, "Drift log")
+    for column in ("score", "threshold"):
+        values = pd.to_numeric(frame[column], errors="raise")
+        if not values.map(math.isfinite).all():
+            raise ValueError(f"Drift log {column} values must be finite")
+        frame[column] = values.astype("float64")
+    frame["event_time"] = pd.to_datetime(
+        frame["event_time"], utc=True, errors="raise"
+    ).dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    if frame["drift_id"].duplicated().any():
+        raise ValueError("Drift log batch contains duplicate drift_id values")
+    return feature_group.insert(frame, operation="upsert", wait=wait)
+
+
+def read_forecast_ledger(feature_group: Any) -> pd.DataFrame:
+    """Read persisted forecast ledger rows in pandas form."""
+    result = feature_group.read(dataframe_type="pandas")
+    if not isinstance(result, pd.DataFrame):
+        raise TypeError("Hopsworks forecast ledger read did not return a pandas DataFrame")
+    return result
+
+
+def read_agent_call_logs(feature_group: Any) -> pd.DataFrame:
+    """Read persisted agent call logs in pandas form."""
+    result = feature_group.read(dataframe_type="pandas")
+    if not isinstance(result, pd.DataFrame):
+        raise TypeError("Hopsworks agent call log read did not return a pandas DataFrame")
+    return result
+
+
+def read_drift_logs(feature_group: Any) -> pd.DataFrame:
+    """Read persisted drift logs in pandas form."""
+    result = feature_group.read(dataframe_type="pandas")
+    if not isinstance(result, pd.DataFrame):
+        raise TypeError("Hopsworks drift log read did not return a pandas DataFrame")
+    return result
 
 
 def insert_forecast_ledger(
