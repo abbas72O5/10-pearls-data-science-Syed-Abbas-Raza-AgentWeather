@@ -113,6 +113,7 @@ def test_connection_uses_python_engine_and_hidden_key(monkeypatch):
 
     monkeypatch.setattr(hopsworks_client.config, "HOPSWORKS_API_KEY", "not-printed")
     monkeypatch.setattr(hopsworks_client.config, "HOPSWORKS_PROJECT", "AgentWeather")
+    monkeypatch.setattr(hopsworks_client.config, "HOPSWORKS_HOST", None)
     monkeypatch.setitem(sys.modules, "hopsworks", SimpleNamespace(login=login))
 
     result = hopsworks_client.connect_feature_store()
@@ -123,6 +124,73 @@ def test_connection_uses_python_engine_and_hidden_key(monkeypatch):
         "api_key_value": "not-printed",
         "engine": "python",
     }
+
+
+def test_connection_passes_configured_hopsworks_host(monkeypatch):
+    calls = {}
+    fake_feature_store = object()
+    fake_project = SimpleNamespace(get_feature_store=lambda: fake_feature_store)
+
+    def login(**kwargs):
+        calls.update(kwargs)
+        return fake_project
+
+    monkeypatch.setattr(hopsworks_client.config, "HOPSWORKS_API_KEY", "hidden")
+    monkeypatch.setattr(hopsworks_client.config, "HOPSWORKS_PROJECT", "AgentWeather")
+    monkeypatch.setattr(
+        hopsworks_client.config,
+        "HOPSWORKS_HOST",
+        "eu-west.cloud.hopsworks.ai",
+    )
+    monkeypatch.setitem(sys.modules, "hopsworks", SimpleNamespace(login=login))
+
+    hopsworks_client.connect_feature_store()
+
+    assert calls["host"] == "eu-west.cloud.hopsworks.ai"
+
+
+def test_agent_call_log_group_and_insert_schema():
+    group = FakeFeatureGroup()
+    store = FakeFeatureStore(group)
+
+    result = hopsworks_client.get_agent_call_logs_feature_group(store)
+    hopsworks_client.insert_agent_call_log(
+        {
+            "call_id": "call-1",
+            "agent_name": "AlertAgent",
+            "prompt": "prompt",
+            "response": "response",
+            "latency_ms": 8.5,
+            "status": "success",
+            "error_type": None,
+            "created_at": "2026-01-01T00:00:00Z",
+        },
+        result,
+    )
+
+    assert store.options["name"] == "agent_call_logs"
+    assert store.options["version"] == 1
+    assert store.options["primary_key"] == ["call_id"]
+    frame, options = group.insert_args
+    assert frame.loc[0, "created_at"] == "2026-01-01T00:00:00Z"
+    assert options == {"operation": "upsert", "wait": True}
+
+
+def test_drift_log_rejects_non_finite_scores():
+    group = FakeFeatureGroup()
+    with pytest.raises(ValueError, match="finite"):
+        hopsworks_client.insert_drift_logs(
+            {
+                "drift_id": "drift-1",
+                "event_time": "2026-01-01T00:00:00Z",
+                "metric": "temp_c",
+                "drift_type": "data_psi",
+                "score": float("inf"),
+                "threshold": 0.2,
+                "action_taken": "none",
+            },
+            group,
+        )
 
 
 class FakeModelMetadata:
