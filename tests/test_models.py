@@ -4,8 +4,10 @@ import pandas as pd
 import pytest
 
 from src.models.evaluate import chronological_split, evaluate_predictions
+from src.models.explain import explain_random_forest
 from src.models.predict import _predict_bundle
 from src.models.train import train_models
+from sklearn.ensemble import RandomForestRegressor
 
 
 def test_chronological_split_purges_forecast_horizon_before_validation():
@@ -51,6 +53,25 @@ def test_evaluate_predictions_reports_all_required_scores():
     assert metrics["rmse"] == pytest.approx(np.sqrt(1 / 3))
     assert metrics["mae"] == pytest.approx(1 / 3)
     assert metrics["r2"] == pytest.approx(0.5)
+
+
+def test_random_forest_shap_explains_feature_importance():
+    values = np.arange(40, dtype=float)
+    features = pd.DataFrame(
+        {
+            "signal": values,
+            "noise": np.sin(values),
+        }
+    )
+    model = RandomForestRegressor(n_estimators=8, random_state=42)
+    model.fit(features, values * 2)
+
+    explanation = explain_random_forest(model, features, max_rows=20)
+
+    assert list(explanation.columns) == ["feature", "mean_abs_shap"]
+    assert len(explanation) == 2
+    assert explanation.iloc[0]["feature"] == "signal"
+    assert explanation["mean_abs_shap"].ge(0).all()
 
 
 def test_train_models_trains_prophet_random_forest_and_lstm(tmp_path):

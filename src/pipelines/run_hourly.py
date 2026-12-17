@@ -129,5 +129,6 @@ def run_hourly(
 
 if __name__ == "__main__":
     result = run_hourly()
-    if result is not None:
-        print(result.to_string(index=False))
+    if result is None:
+        raise SystemExit("Hourly ingestion did not produce a feature row")
+    print(result.to_string(index=False))
